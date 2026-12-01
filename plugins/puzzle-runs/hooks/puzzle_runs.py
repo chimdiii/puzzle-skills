@@ -22,7 +22,7 @@ import tempfile
 import time
 
 CONFIG_NAMES = (".claude/puzzle-runs.json", ".puzzle-runs.json")
-CLOSING = {"success", "failed", "done"}
+CLOSING = {"success", "failed", "done", "waiting"}
 STATE_MAX_AGE = 14 * 24 * 3600
 
 INSTRUCTION = """Puzzle run logging is on for this session (puzzle-runs plugin).
@@ -32,7 +32,7 @@ When you do real work that the connected Puzzle workspace maps as a process, rec
 1. Before the work, load the `puzzle-skills:log-runs` skill and follow it. It is the method; this note only makes sure you use it.
 2. Find the step the work belongs to (the skill's "find the step"). {step_rule}
 3. Log one event per meaningful action with `log_run_event`, on the step it belongs to, as the work happens. Reads, plans, unused drafts and retries are not events.
-4. Close every run before you finish: `status: "success"`, or `status: "failed"` with a note saying what went wrong or what it is waiting on. Partial work is `failed`.
+4. Close every run before you finish: `status: "success"`, or `status: "failed"` with a note saying what went wrong. Partial work is `failed`. If a person must act before the work can go on, set `status: "waiting"` with a note saying what is needed, and before you pick that work up again, read the run's events (`list_runs` with `run_id`, `events: true`) and follow the skill's "check after Waiting".
 5. Report the run id and status in your summary to the user.
 
 Limits: events record work that happened. They never approve anything, and logging never stands in for asking the user. No secrets, tokens or private data in notes or labels. If `log_run_event` and `list_runs` are not in your tool list, this workspace does not have Runs: say so once and carry on with the work. If no step matches, do the work, log nothing, and report the gap in the map.
@@ -160,7 +160,7 @@ def open_runs_note(state):
     return (
         "\n\nRuns this session opened and has not closed yet: "
         + ", ".join("`%s`" % clean(r, 120) for r in refs[:20])
-        + ". Close each with `success` or `failed` when its work ends."
+        + ". Close each with `success` or `failed` when its work ends, or `waiting` if a person must act first."
     )
 
 
@@ -257,8 +257,8 @@ def stop(data):
         "events on runs that have no final status: " + ", ".join(names) + ". "
         "A run without a final status reads as stuck on the map. For each one, if "
         "its work is finished or has stopped, send the closing `log_run_event` now "
-        "(`status: \"success\"`, or `status: \"failed\"` with a note saying what it is "
-        "waiting on). If the work is still going and you will continue it in this "
+        "(`status: \"success\"`, or `status: \"failed\"` with a note saying what went "
+        "wrong, or `status: \"waiting\"` with a note saying what a person must do). If the work is still going and you will continue it in this "
         "session, leave the run open and tell the user in one line that it is still "
         "open. Then finish as you were about to. You will not be reminded about "
         "these runs again."

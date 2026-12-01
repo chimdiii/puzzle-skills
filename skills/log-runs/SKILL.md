@@ -1,6 +1,6 @@
 ---
 name: log-runs
-description: 'Record what an agent does on a mapped Puzzle process as events, grouped into runs, through the Puzzle MCP (log_run_event, list_runs). Load whenever an agent is about to do real work that a Puzzle workspace maps (create a deal, triage a ticket, send an invoice, publish a post, run a report), when the user asks to "log this run", "track what the agent did", "record events", "show the agent on the map", "what happened to this deal", "what failed this week", or when setting up Zapier, Make, n8n or a script to report into Puzzle. Covers the availability check, finding the step, the reference key type:tool:id that groups events into one run per record per section, one event per meaningful action, closing every run with success or failed, event_id for safe retries, agent_person_id, notes without secrets, batching and limits, the Runs webhook for systems that are not agents, and reading back.'
+description: 'Record what an agent does on a mapped Puzzle process as events, grouped into runs, through the Puzzle MCP (log_run_event, list_runs). Load whenever an agent is about to do real work that a Puzzle workspace maps (create a deal, triage a ticket, send an invoice, publish a post, run a report), when the user asks to "log this run", "track what the agent did", "record events", "show the agent on the map", "what happened to this deal", "what failed this week", or when setting up Zapier, Make, n8n or a script to report into Puzzle. Covers the availability check, finding the step, the reference key type:tool:id that groups events into one run per record per section, one event per meaningful action, closing every run with success or failed, Waiting when a person is needed and checking the run before picking it up again, event_id for safe retries, agent_person_id, notes without secrets, batching and limits, the Runs webhook for systems that are not agents, and reading back.'
 ---
 
 # Log runs
@@ -44,12 +44,31 @@ Log one event per meaningful action, not per tool call:
 |---|---|
 | Work starts | On the first step: `label` (the run's human name, e.g. "Acme renewal"), a note saying what triggered it, no status |
 | Each step done | On that step: a note of one or two sentences on what changed and where, e.g. "Created deal 12345 in HubSpot at Proposal stage.", `tool` named |
+| Work needs a person | On the step it stopped at: `status: "waiting"`, and a note saying what is needed. The app refuses Waiting without a note |
 | Work ends | On the last step done: `status: "success"`, or `status: "failed"` with a note saying what went wrong and what is needed |
 
-- **Always close the run.** A run without a final status reads as stuck, and its step stays lit. If the work stops partway (waiting on a person, out of scope, blocked), end with `failed` and say what it is waiting on. Never use `success` for partial work. `done` is accepted and means success.
+- **Always close the run.** A run without a final status reads as stuck, and its step stays lit. If the work stops partway (out of scope, blocked, abandoned), end with `failed` and say why. Never use `success` for partial work. `done` is accepted and means success.
+- **The one exception is Waiting.** A run left Waiting is not abandoned: it waits on a person, on the map, until they resolve it. Use it only when a person can unblock the work and you, or a later session, will carry on from their answer. If nobody will pick the work up again, it is `failed`.
 - Reads, plans, drafts nobody used, and retries are not events.
 - Set `label` on the first event. Later labels overwrite it, unless a person renamed the run in the app.
 - `occurred_at` defaults to now. Pass it, in ISO 8601, when logging after the fact. A future time is clamped to now. Events that arrive out of order are fine: the latest one sets the run's status.
+
+### When a person is needed: Waiting
+
+Set `status: "waiting"` when you need a person before you can go on: an approval, a missing fact, a decision that is theirs. The note says what is needed, in one or two plain sentences, e.g. "Need the renewal price for Acme approved before sending the quote." A Waiting run is open, not closed. The step keeps an amber glow and the run shows under Waiting until a person resolves it in the app, in one of two ways:
+
+| The person clicks | What the app logs | What it means |
+|---|---|---|
+| **Mark done** | An event with `status: "success"`, on the step you were waiting on. The run is closed | The person finished the job. You do nothing more |
+| **Hand back** | An event with no status, by that person, on the same step. Its note is their answer, and the app titles it "Handed back to <agent>: <note>". The run is open again | Carry on from the answer |
+
+**Check after Waiting.** Puzzle does not notify you when a person resolves the run, so check. Before you pick up work you set to Waiting, read the run's events with `list_runs` (`run_id`, `events: true`) and act on the newest one:
+
+- **A hand back** (no status, by a person, after your Waiting event): its note is the answer. Carry on from it, log your next actions on the same `ref`, and close the run later with `success` or `failed`. If the note is empty, look for the answer where you asked for it; if it is not there, set Waiting again with a clearer note.
+- **A Success event** (Mark done): the run is done. Do not redo the work. Tell the user it was finished by hand.
+- **Still your Waiting event:** nobody has answered. Do not go on with the work. Say it is still waiting, and on what.
+
+The run's own status says the same at a glance: `waiting` until someone acts, `success` after Mark done, none after a hand back.
 
 ## 5. The fields that keep the history clean
 
@@ -84,6 +103,7 @@ Reading also answers questions. `read-the-map` routes them here:
 | What happened to this deal | `list_runs` `ref: "deal:hubspot:12345"`, then `run_id` for its events |
 | What failed this week | `list_runs` `status: "failed"`, newest first, read `last_event_at` |
 | What is still open | `list_runs` `status: "none"` |
+| What is waiting on a person | `list_runs` `status: "waiting"` |
 | Who works this step, and how often | `list_runs` `step_id`, count events by `by` and month |
 | Is the agent running right now | `list_runs` `events: true`, `step_id`, check the latest `occurred_at` (a step stays lit for 60 seconds after an event with no status) |
 
@@ -99,12 +119,13 @@ POST /webhooks/runs/<workspace id>/steps/<step id>  (every event defaults to tha
 Authorization: Bearer <the workspace's Runs token>
 ```
 
-The body is one event, an array, or `{"events": [...]}`, with the fields above plus an optional `payload` (JSON, up to 16 KB). The URL and token are in the workspace's Runs settings, and only a person in the app can see or rotate the token. A 404 means Runs is off for the workspace, a 402 means the Starter allowance is used up, and a 429 means more than 120 requests a minute. Never ask for the token in chat or write it into a step, note or asset. When `build-puzzle-process` maps an Automation step, offer to add the webhook call as that automation's last action, so the automation's runs show beside the agents'.
+The body is one event, an array, or `{"events": [...]}`, with the fields above plus an optional `payload` (JSON, up to 16 KB). `status` takes `success` (or `done`), `failed` or `waiting`; a Waiting event needs a note saying what is needed, and a system that sets Waiting checks the run the same way before it carries on. The URL and token are in the workspace's Runs settings, and only a person in the app can see or rotate the token. A 404 means Runs is off for the workspace, a 402 means the Starter allowance is used up, and a 429 means more than 120 requests a minute. Never ask for the token in chat or write it into a step, note or asset. When `build-puzzle-process` maps an Automation step, offer to add the webhook call as that automation's last action, so the automation's runs show beside the agents'.
 
 ## Rules
 
 - One record, one ref, everywhere it goes.
-- Every run ends with `success` or `failed`. Partial work is `failed`, with what it waits on.
+- Every run ends with `success` or `failed`. Partial work is `failed`, with what went wrong. The exception is Waiting: a run waiting on a person, with a note saying what is needed.
+- After Waiting, read the run before you carry on. A hand back is the answer, a Success means it is done, still Waiting means stop.
 - An `event_id` on every event, so retries are safe.
 - Log against the matching step or not at all. A missing step is a map gap, and you report it.
 - No secrets or private data in notes, labels or payloads.
