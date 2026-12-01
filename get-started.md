@@ -89,7 +89,7 @@ Load the `start-here` skill (`/puzzle-skills:start-here` in Claude Code) and fol
 
 ## 4. Record your work as runs
 
-When you do real work that the workspace maps as a process, load `log-runs` and record it: one event per meaningful action, on the step it belongs to, and every run closed as success or failed. The step shows you working on the canvas, and the Runs page shows what happened.
+When you do real work that the workspace maps as a process, load `log-runs` and record it: one event per meaningful action, on the step it belongs to, each event with its outcome, and every run ended with `final: true` on its last event. The step shows you working on the canvas, and the Runs page shows what happened.
 
 In Claude Code, `puzzle-runs` repeats this instruction at the start of every session, so later sessions log without being asked. Everywhere else, this page is the only reminder: tell the user that in a new conversation they may need to ask you to log the work.
 

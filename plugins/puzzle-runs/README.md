@@ -8,9 +8,9 @@ The `log-runs` skill teaches an agent how to record its work on a mapped process
 
 | When | What happens |
 |---|---|
-| A session starts (or resumes, clears or compacts) | The agent is told to load `puzzle-skills:log-runs` before doing work the workspace maps, log one event per meaningful action, and close every run as success or failed, or set it Waiting when a person must act first. |
+| A session starts (or resumes, clears or compacts) | The agent is told to load `puzzle-skills:log-runs` before doing work the workspace maps, log one event per meaningful action, give each event its outcome and end every run with `final: true`, or set it Waiting when a person must act first. |
 | The agent calls `log_run_event` | The plugin notes which runs are open and which were closed. It reads the call the agent already made. It sends nothing. |
-| The agent is about to finish | If a run it opened has no final status, the agent gets one reminder naming the run. It closes the run, or says in one line why it stays open, and then finishes. It is never reminded twice about the same run. |
+| The agent is about to finish | If a run it opened has no final event and is not Waiting, the agent gets one reminder naming the run. It closes the run, or says in one line why it stays open, and then finishes. It is never reminded twice about the same run. |
 
 It is a reminder, not a gate. The agent can always finish.
 
