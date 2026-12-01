@@ -110,7 +110,7 @@ Reading also answers questions. `read-the-map` routes them here:
 | What is still open | `list_runs` `status: "in_progress"` |
 | What is waiting on a person | `list_runs` `status: "waiting"` |
 | Who works this step, and how often | `list_runs` `step_id`, count events by `by` and month |
-| Is the agent running right now | `list_runs` `events: true`, `step_id`, check the latest `occurred_at` |
+| Is the agent running right now | `list_runs` `events: true`, `step_id`, check the latest `occurred_at`. A step stays lit for 60 seconds after any event on it. A Needs input event keeps it lit until a person answers. |
 
 History goes back as far as the plan allows: 7 days on Starter, 30 on Builder, 12 months on Optimizer, 2 years on Enterprise. `list_runs` returns 25 per page by default, up to 100 with `page_size`; page through with `page`.
 
