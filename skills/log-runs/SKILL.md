@@ -1,6 +1,6 @@
 ---
 name: log-runs
-description: 'Record what an agent does on a mapped Puzzle process as events, grouped into runs, through the Puzzle MCP (log_run_event, list_runs). Load whenever an agent is about to do real work that a Puzzle workspace maps (create a deal, triage a ticket, send an invoice, publish a post, run a report), when the user asks to "log this run", "track what the agent did", "record events", "show the agent on the map", "what happened to this deal", "what failed this week", or when setting up Zapier, Make, n8n or a script to report into Puzzle. Covers the availability check, finding the step, the reference key type:tool:id that groups events into one run per record per section, one event per meaningful action with its own outcome, final: true on the event that ends the run, Waiting when a person is needed and checking the run before picking it up again, event_id for safe retries, agent_person_id, notes without secrets, batching and limits, the Runs webhook for systems that are not agents, and reading back.'
+description: 'Record what an agent does on a mapped Puzzle process as events, grouped into runs, through the Puzzle MCP (log_run_event, list_runs). Load whenever an agent is about to do real work that a Puzzle workspace maps (create a deal, triage a ticket, send an invoice, publish a post, run a report), when the user asks to "log this run", "track what the agent did", "record events", "show the agent on the map", "what happened to this deal", "what failed this week", or when setting up Zapier, Make, n8n or a script to report into Puzzle. Covers the availability check, finding the step, the reference key type:tool:id that groups events into one run per record per section, one event per meaningful action with its own outcome, final: true on the event that ends the run, Waiting when a person is needed and checking the run before picking it up again, event_id for safe retries, agent_person_id, readable notes without secrets, batching and limits, the Runs webhook for systems that are not agents, and reading back.'
 ---
 
 # Log runs
@@ -43,7 +43,7 @@ Log one event per meaningful action, not per tool call:
 | Moment | Event |
 |---|---|
 | Work starts | On the first step: `label` (the run's human name, e.g. "Acme renewal"), a note saying what triggered it |
-| Each step done | On that step: `status: "success"`, and a note of one or two sentences on what changed and where, e.g. "Created deal 12345 in HubSpot at Proposal stage.", `tool` named |
+| Each step done | On that step: `status: "success"`, and a note a person can read (below), e.g. "Created the Acme renewal deal (12345) in HubSpot at Proposal stage.", `tool` named |
 | A step fails | On that step: `status: "failed"`, and a note saying what went wrong. If you try again, log the retried step again; the app shows the retry |
 | Work needs a person | On the step it stopped at: `status: "waiting"`, and a note saying what is needed. The app refuses Waiting without a note |
 | Work ends | On the last event: its outcome, plus `final: true`. The run reads Completed |
@@ -56,6 +56,28 @@ Each event has its own outcome: `success`, `failed` or `waiting` (the app shows 
 - Reads, plans, drafts nobody used, and retries are not events.
 - Set `label` on the first event. Later labels overwrite it, unless a person renamed the run in the app.
 - `occurred_at` defaults to now. Pass it, in ISO 8601, when logging after the fact. A future time is clamped to now. Events that arrive out of order are fine: the latest one sets the run's state.
+
+### Writing the note
+
+Write the note for a person who wasn't there, such as a teammate who opens the step next week. From the note alone, without opening anything, they should know three things: what happened, to which record and for whom, and what comes next.
+
+- **Three parts, in this order.**
+  1. What was done: a past-tense verb and the thing, in the business's words.
+  2. Which record, and for whom: the customer, person or deal by name, in which tool.
+  3. What happens next, or who acts, when anything does.
+  Example: "Drafted congrats emails to Dana Lee and Sam Ortiz, who reached Advanced (500+ steps) in Attio. Both wait in the account owner's Gmail drafts for them to send."
+- **One to three sentences, about 15 to 50 words.** Write more only when a person must act on the detail, as in a failure.
+- **Names before IDs.** Name the record the way a person would search for it. Put an ID after the name, in brackets, and only when it helps find the record: "the Acme renewal quote (Q-889)". Never an ID alone.
+- **At most three links**, after the sentence, each to something a person can open. If there are more, link the list they sit in or give the count.
+- **Leave out the machinery.** That means file paths, server names, step and workspace IDs, internal draft IDs, field names a person wouldn't recognize, and agent names the reader doesn't know. If a result has no link, say where it lives in plain words ("saved in the client's research folder") or leave it out. Don't write "URL not available".
+- **Don't repeat what the event already shows.** The status, who logged it, the time and the step are on the event, so don't open with "Success:" or "Agent X did".
+- **Failed and Waiting notes** say what went wrong or what is needed, and from whom: "Couldn't create the 11 support tickets: the Intercom connection can't create tickets. Need the account owner to create them from the inbox or approve another route."
+
+| Cryptic | Readable |
+|---|---|
+| Updated the tier snapshot (tiers.json on the box, no URL) to 57 users. Drafts await send: <link> <link> | Two users reached Advanced this week: Dana Lee and Sam Ortiz (57 tiered users in Attio). Congrats emails to both are drafted for the account owner to send. <link> <link> |
+| Rewrote recap draft r8035301876603098250 in place per the Dec 1 rule. Still unsent. | Shortened the Acme Ops Review recap email to bullets of ten words or less, as asked. It is still an unsent draft in the account owner's Gmail. <link> |
+| Saved recap and dispatch locally (no URL): insights-2026-12-01.md, hourly/2026-12-01-dispatch.md. | Wrote the Dec 1 call recap and each team's follow-ups. Both are saved on the agent's computer and not shared yet. |
 
 ### When a person is needed: Waiting
 
@@ -79,15 +101,15 @@ The run's state says the same at a glance: `waiting` until someone acts, `comple
 - **`event_id` on every event**, deterministic, for example `<ref>|<step_id>|<action>`. A repeated `event_id` comes back with `duplicate: true` and is not stored or counted twice, so retrying after a timeout is safe.
 - **`agent_person_id`**: the agent's own ai_agent person on the People canvas (`list_people`, person type ai_agent). With it, the canvas shows the agent's avatar and the By column shows its name. Without it, By reads "MCP agent". If the agent will log regularly and has no card, offer `map-the-team` to add one.
 - **`tool`**: the app the action happened in ("HubSpot"), so the event reads right on a step that uses several tools.
-- **Notes**: plain sentences, up to 5,000 characters, no HTML or markup in a note or a label. Never put secrets, tokens, passwords, full email bodies, or personal data the whole workspace shouldn't see. Point to the record with `related` instead of pasting it.
+- **Notes**: written as in "Writing the note" above; plain sentences, up to 5,000 characters, no HTML or markup in a note or a label. Never put secrets, tokens, passwords, full email bodies, or personal data the whole workspace shouldn't see. Point to the record with `related` instead of pasting it.
 
 ## 6. Sending
 
 ```json
 log_run_event {"events": [
   {"step_id": 4711, "ref": "deal:hubspot:12345", "label": "Acme renewal", "status": "success", "note": "Renewal date 2026-12-31 reached; started renewal.", "event_id": "deal:hubspot:12345|4711|start", "agent_person_id": 812, "tool": "HubSpot"},
-  {"step_id": 4712, "ref": "deal:hubspot:12345", "status": "success", "note": "Drafted the renewal quote, Q-889, in HubSpot.", "event_id": "deal:hubspot:12345|4712|quote", "agent_person_id": 812, "tool": "HubSpot"},
-  {"step_id": 4713, "ref": "deal:hubspot:12345", "status": "success", "final": true, "note": "Quote sent for approval to the account owner.", "event_id": "deal:hubspot:12345|4713|done", "agent_person_id": 812, "tool": "HubSpot"}
+  {"step_id": 4712, "ref": "deal:hubspot:12345", "status": "success", "note": "Drafted the Acme renewal quote (Q-889) in HubSpot for the account owner to review.", "event_id": "deal:hubspot:12345|4712|quote", "agent_person_id": 812, "tool": "HubSpot"},
+  {"step_id": 4713, "ref": "deal:hubspot:12345", "status": "success", "final": true, "note": "Sent the Acme renewal quote (Q-889) to the account owner for approval. Nothing else is left on this renewal.", "event_id": "deal:hubspot:12345|4713|done", "agent_person_id": 812, "tool": "HubSpot"}
 ]}
 ```
 
@@ -133,6 +155,7 @@ The body is one event, an array, or `{"events": [...]}`, with the fields above p
 - After Waiting, read the run before you carry on. A hand back is the answer, a final Success means it is done, still Waiting means stop.
 - An `event_id` on every event, so retries are safe.
 - Log against the matching step or not at all. A missing step is a map gap, and you report it.
+- Notes a person who wasn't there can read: what was done, to which record and for whom, and what comes next, in one to three sentences.
 - No secrets or private data in notes, labels or payloads.
 - Events record work that happened. They never approve anything, and logging one never stands in for asking the user.
 - Agents don't rename or delete runs. People do that in the app.
