@@ -27,6 +27,7 @@ For a tool:
 5. People with access: `list_people` with `account_tool_id`.
 6. Shared views: `list_shared_views` with `include: ["items.type", "items.id", "items.name"]`; any view holding a section that contains a dependent step is affected.
 7. Decisions: `list_changelog_entries` with `include: ["associated_tools.account_tool_id", "status"]` for anything in progress that touches the tool.
+8. Recent changes, when `list_activities` is in the tool list: `list_activities` with `entity_type` and `entity_id` for the tool (and with `section_id` for each affected section) over the last 30 days. Someone may be changing the same steps right now.
 
 For a role: `list_roles` for its id; `list_steps` with `role_id` and `include: ["section_name", "status", "executor", "roles.role_name", "roles.involvement"]`; the people in it (`list_roles` with `include: ["people.person_id", "people.first", "people.last"]`); its reporting lines (`list_teams` with `role_connections.*`).
 

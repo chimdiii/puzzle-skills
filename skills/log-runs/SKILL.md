@@ -1,6 +1,6 @@
 ---
 name: log-runs
-description: 'Record what an agent does on a mapped Puzzle process as events, grouped into runs, through the Puzzle MCP (log_run_event, list_runs). Load whenever an agent is about to do real work that a Puzzle workspace maps (create a deal, triage a ticket, send an invoice, publish a post, run a report), when the user asks to "log this run", "track what the agent did", "record events", "show the agent on the map", "what happened to this deal", "what failed this week", or when setting up Zapier, Make, n8n or a script to report into Puzzle. Covers the availability check, finding the step, the reference key type:tool:id that groups events into one run per record per section, one event per meaningful action with its own outcome, final: true on the event that ends the run, Waiting when a person is needed and checking the run before picking it up again, event_id for safe retries, agent_person_id, readable notes without secrets, batching and limits, the Runs webhook for systems that are not agents, and reading back.'
+description: 'Record what an agent does on a mapped Puzzle process as events, grouped into runs, through the Puzzle MCP (log_run_event, list_runs). Load whenever an agent is about to do real work that a Puzzle workspace maps (create a deal, triage a ticket, send an invoice, publish a post, run a report), when the user asks to "log this run", "track what the agent did", "record events", "show the agent on the map", "what happened to this deal", "what failed this week", or when setting up Zapier, Make, n8n or a script to report into Puzzle. Covers the availability check, finding the step, the reference key type:tool:id that groups events into one run per record per section, one event per meaningful action with its own outcome, final: true on the event that ends the run, Waiting when a person is needed and checking the run before picking it up again, priority, event_id for safe retries, agent_person_id, readable notes without secrets, batching and limits, the webhook and capture URL, and reading back.'
 ---
 
 # Log runs
@@ -93,8 +93,19 @@ Set `status: "waiting"` when you need a person before you can go on: an approval
 - **A hand back** (a success that is not final, by a person, after your Waiting event): its note is the answer. Carry on from it, log your next actions on the same `ref`, and end the run later with a `final: true` event. If the note is empty, look for the answer where you asked for it; if it is not there, set Waiting again with a clearer note.
 - **A final Success event** (Mark done): the run is done. Do not redo the work. Tell the user it was finished by hand.
 - **Still your Waiting event:** nobody has answered. Do not go on with the work. Say it is still waiting, and on what.
+- **Still your Waiting event, with `snoozed_until` in the future:** a person snoozed it. Nobody has answered, so treat it as still Waiting: don't go on, and don't log a new event to nudge them, because any new event on the run ends the snooze and puts it back in Needs input. Check again after `snoozed_until`.
 
-The run's state says the same at a glance: `waiting` until someone acts, `completed` after Mark done, `in_progress` after a hand back.
+The run's state says the same at a glance: `waiting` until someone acts, `completed` after Mark done, `in_progress` after a hand back. A snooze doesn't change the state: a snoozed run still reads `waiting`.
+
+### Priority
+
+A run has a priority: `high`, `medium` or `low`. A run with none reads as medium. People sort Needs input by it, so set it when it tells them what to answer first:
+
+- **On the Waiting event**, by how much waits on the answer: `high` when a customer, a deadline or money is held up, `low` when it can wait days, and nothing when it is ordinary.
+- **On any other event** only when the run's urgency changed. Leave `priority` out to keep the run's priority as it is.
+- **A person's choice wins.** Once someone sets the priority in the app, Puzzle ignores yours (`priority_source` reads `person`). Don't try to set it back.
+
+`normal` is accepted and means medium.
 
 ## 5. The fields that keep the history clean
 
@@ -130,9 +141,12 @@ Reading also answers questions. `read-the-map` routes them here:
 | What finished | `list_runs` `status: "completed"` |
 | What failed this week | `list_runs` `status: "failed"` (runs whose latest event failed), newest first, read `last_event_at` |
 | What is still open | `list_runs` `status: "in_progress"` |
-| What is waiting on a person | `list_runs` `status: "waiting"` |
+| What is waiting on a person | `list_runs` `status: "waiting"`. This includes snoozed runs: a run whose `snoozed_until` is still ahead is hidden from the app's Needs input view until then |
+| What matters most | `list_runs` `status: "waiting"`, `priority: "high"` (`medium` also returns runs with no priority) |
 | Who works this step, and how often | `list_runs` `step_id`, count events by `by` and month |
 | Is the agent running right now | `list_runs` `events: true`, `step_id`, check the latest `occurred_at`. A step stays lit for 60 seconds after any event on it. A Needs input event keeps it lit until a person answers. |
+
+Each run also returns `priority`, `priority_source` (`person` once someone set it in the app, else `agent` or empty), `priority_set_by`, `priority_set_at` and `snoozed_until`.
 
 History goes back as far as the plan allows: 7 days on Starter, 30 on Builder, 12 months on Optimizer, 2 years on Enterprise. `list_runs` returns 25 per page by default, up to 100 with `page_size`; page through with `page`.
 
@@ -148,12 +162,15 @@ Authorization: Bearer <the workspace's Runs token>
 
 The body is one event, an array, or `{"events": [...]}`, with the fields above plus an optional `payload` (JSON, up to 16 KB). `status` takes `success` (or `done`), `failed` or `waiting`, and `final: true` ends the run, as above; a Waiting event needs a note saying what is needed, and a system that sets Waiting checks the run the same way before it carries on. The URL and token are in the workspace's Runs settings, and only a person in the app can see or rotate the token. A 404 means Runs is off for the workspace, a 402 means the Starter allowance is used up, and a 429 means more than 120 requests a minute. Never ask for the token in chat or write it into a step, note or asset. When `build-puzzle-process` maps an Automation step, offer to add the webhook call as that automation's last action, so the automation's runs show beside the agents'.
 
+**The capture URL** is simpler for one step. `get_capture_url` with a `step_id` returns a secret URL for that step, and it needs no token. Paste it into Zapier, Make, n8n, a script or a Vercel webhook. It takes Puzzle's event format (every event lands on that step; naming another `step_id` is an error), Vercel deployment events, or any other JSON or form body, which becomes one event with no run. In Puzzle's format, send `final: true` on the closing event so the run reads Completed. A run that never gets one stays In progress. `priority` works here too. Vercel deploys close themselves: a finished deploy is final. Treat the URL like a password.
+
 ## Rules
 
 - One record, one ref, everywhere it goes.
 - Each meaningful event carries its outcome, and the event that ends the run carries `final: true`. Success alone does not end a run. A run that fails and stops ends with a final `failed`, with what went wrong. The exception is Waiting: a run waiting on a person, with a note saying what is needed.
 - After Waiting, read the run before you carry on. A hand back is the answer, a final Success means it is done, still Waiting means stop.
 - An `event_id` on every event, so retries are safe.
+- Priority on the Waiting event when the wait matters. A person's priority wins, and a snoozed run is still waiting: don't nudge it.
 - Log against the matching step or not at all. A missing step is a map gap, and you report it.
 - Notes a person who wasn't there can read: what was done, to which record and for whom, and what comes next, in one to three sentences.
 - No secrets or private data in notes, labels or payloads.
